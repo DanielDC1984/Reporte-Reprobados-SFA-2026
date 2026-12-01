@@ -547,7 +547,7 @@
       data.reportes.forEach(rep => {
         if (y > 240) { doc.addPage(); y = 20; }
         doc.setFont(undefined, 'bold');
-        doc.text(`Curso: ${rep.curso}  |  Área: ${rep.area}  (${rep.fecha})`, 15, y);
+        doc.text(`Curso: ${rep.curso}  |  Área: ${rep.area}  (${fechaLimpia})`, 15, y);
         y += 4;
 
         const bodyRows = rep.estudiantes.length > 0
