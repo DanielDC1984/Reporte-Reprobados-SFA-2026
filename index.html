@@ -546,6 +546,10 @@
     } else {
       data.reportes.forEach(rep => {
         if (y > 240) { doc.addPage(); y = 20; }
+       const fechaLimpia = isNaN(Date.parse(rep.fecha)) 
+          ? rep.fecha 
+          : new Date(rep.fecha).toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' });
+
         doc.setFont(undefined, 'bold');
         doc.text(`Curso: ${rep.curso}  |  Área: ${rep.area}  (${fechaLimpia})`, 15, y);
         y += 4;
