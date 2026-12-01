@@ -1,0 +1,922 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sistema de Reporte de Reprobados</title>
+  <!-- Librerías ligeras CDN para leer PDF, Excel y generar PDFs -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.31/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    :root {
+      --primary: #1e3a8a;
+      --primary-hover: #1e40af;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #cbd5e1;
+      --danger: #dc2626;
+      --success: #16a34a;
+      --warning: #d97706;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); }
+    header { background: var(--primary); color: #fff; padding: 14px 20px; display: flex; justify-content: space-between; align-items: center; }
+    header h1 { margin: 0; font-size: 1.15rem; }
+    .container { max-width: 960px; margin: 20px auto; padding: 0 15px; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,0.05); }
+    .hidden { display: none !important; }
+    label { display: block; font-weight: 600; margin-bottom: 6px; font-size: 0.9rem; }
+    input, select { width: 100%; padding: 10px; border: 1px solid var(--border); border-radius: 6px; font-size: 1rem; margin-bottom: 14px; }
+    button { cursor: pointer; border: none; border-radius: 6px; padding: 10px 16px; font-weight: 600; font-size: 0.95rem; transition: 0.15s; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-success { background: var(--success); color: #fff; }
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-outline { background: #fff; border: 1px solid var(--border); color: var(--text); }
+    .btn-sm { padding: 6px 10px; font-size: 0.82rem; }
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
+    @media (max-width: 650px) { .grid-2 { grid-template-columns: 1fr; } }
+    
+    /* Tabs Admin */
+    .tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 2px solid var(--border); padding-bottom: 10px; margin-bottom: 18px; }
+    .tab-btn { background: #e2e8f0; color: var(--text); }
+    .tab-btn.active { background: var(--primary); color: #fff; }
+
+    /* Lista Estudiantes Check */
+    .student-row { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid #e2e8f0; }
+    .student-row:hover { background: #f8fafc; }
+    .student-row.checked { background: #fef2f2; }
+    .student-check { width: 22px; height: 22px; margin: 0; cursor: pointer; accent-color: var(--danger); }
+    
+    /* Badges */
+    .badge { padding: 3px 8px; border-radius: 12px; font-size: 0.78rem; font-weight: 700; }
+    .badge-ok { background: #dcfce7; color: #166534; }
+    .badge-pend { background: #fef3c7; color: #92400e; }
+    .badge-err { background: #fee2e2; color: #991b1b; }
+
+    /* Tabla */
+    table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
+    th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: left; }
+    th { background: #f8fafc; }
+
+    /* Loader & Modal */
+    #loader { position: fixed; inset: 0; background: rgba(255,255,255,0.8); display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 999; font-weight: 700; color: var(--primary); }
+    .modal-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,0.5); display: flex; align-items: center; justify-content: center; z-index: 900; padding: 15px; }
+    .modal-box { background: #fff; max-width: 450px; width: 100%; border-radius: 8px; padding: 22px; box-shadow: 0 10px 25px rgba(0,0,0,0.2); }
+  </style>
+</head>
+<body>
+
+<div id="loader" class="hidden">Procesando, por favor espere...</div>
+
+<header>
+  <div>
+    <h1>REPORTE DE ESTUDIANTES REPROBADOS</h1>
+    <small id="headerSubtitle">Cargando gestión...</small>
+  </div>
+  <button id="btnToggleAdminLogin" class="btn-outline btn-sm" onclick="mostrarLoginAdmin()">Acceso Admin</button>
+</header>
+
+<div class="container">
+
+  <!-- ==================== 1. LOGIN DOCENTE ==================== -->
+  <div id="viewLoginDocente" class="card" style="max-width: 460px; margin: 30px auto;">
+    <h2 style="margin-top:0;">Ingreso Docente</h2>
+    <label>Seleccione su Nombre:</label>
+    <select id="selectDocente">
+      <option value="">-- Cargando lista de docentes --</option>
+    </select>
+    <label>Número de Carnet de Identidad (CI):</label>
+    <input type="password" id="inputCiDocente" placeholder="Ingrese su número de CI">
+    <button class="btn-primary" style="width:100%;" onclick="iniciarSesionDocente()">Ingresar al Sistema</button>
+  </div>
+
+  <!-- ==================== 2. LOGIN ADMIN ==================== -->
+  <div id="viewLoginAdmin" class="card hidden" style="max-width: 420px; margin: 30px auto;">
+    <h2 style="margin-top:0;">Acceso Administración</h2>
+    <label>Contraseña de Administrador:</label>
+    <input type="password" id="inputPassAdmin" placeholder="••••••••">
+    <div style="display:flex; gap:10px;">
+      <button class="btn-primary" style="flex:1;" onclick="iniciarSesionAdmin()">Entrar</button>
+      <button class="btn-outline" onclick="volverLoginDocente()">Cancelar</button>
+    </div>
+  </div>
+
+  <!-- ==================== 3. PANEL DOCENTE: CURSOS ==================== -->
+  <div id="viewDocenteCursos" class="hidden">
+    <div class="card" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+      <div>
+        <strong id="lblDocenteNombre" style="font-size:1.1rem;"></strong><br>
+        <span style="color:var(--muted); font-size:0.9rem;">Seleccione el curso y área para reportar estudiantes reprobados</span>
+      </div>
+      <button class="btn-danger" onclick="confirmarSalidaDocente()">Finalizar y Salir (Descargar PDF)</button>
+    </div>
+
+    <div id="listaAsignacionesDocente" class="grid-2"></div>
+  </div>
+
+  <!-- ==================== 4. PANEL DOCENTE: LISTA DE ESTUDIANTES ==================== -->
+  <div id="viewDocenteEstudiantes" class="hidden">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:15px;">
+        <div>
+          <h2 id="lblCursoAreaActivo" style="margin:0;"></h2>
+          <small style="color:var(--muted);">Marque la casilla únicamente de los estudiantes REPROBADOS (Lista solo de estudiantes EFECTIVOS).</small>
+        </div>
+        <button class="btn-outline btn-sm" onclick="volverACursosDocente()">← Volver a mis cursos</button>
+      </div>
+
+      <div id="contenedorEstudiantesCheck" style="border:1px solid var(--border); border-radius:6px; margin-bottom:18px;"></div>
+
+      <button class="btn-success" style="width:100%; padding:12px; font-size:1rem;" onclick="guardarReporteCurso()">
+        Guardar Reporte de este Curso
+      </button>
+    </div>
+  </div>
+
+  <!-- ==================== 5. PANEL ADMINISTRADOR ==================== -->
+  <div id="viewAdminPanel" class="hidden">
+    <div class="card">
+      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+        <h2 style="margin:0;">Panel de Administración</h2>
+        <button class="btn-outline btn-sm" onclick="cerrarSesionAdmin()">Cerrar Sesión Admin</button>
+      </div>
+
+      <div class="tabs">
+        <button class="tab-btn active" onclick="cambiarTabAdmin('tabControl', this)">1. Control de Acceso y Reporte</button>
+        <button class="tab-btn" onclick="cambiarTabAdmin('tabEstudiantes', this)">2. Estudiantes (PDF SIE)</button>
+        <button class="tab-btn" onclick="cambiarTabAdmin('tabDocentesAreas', this)">3. Docentes y Áreas (Excel)</button>
+        <button class="tab-btn" onclick="cambiarTabAdmin('tabAsignaciones', this)">4. Asignar Cursos/Áreas</button>
+        <button class="tab-btn" onclick="cambiarTabAdmin('tabConfig', this)">5. Configuración</button>
+      </div>
+
+      <!-- TAB 1: CONTROL DE ACCESO Y DESCARGA CONSOLIDADA -->
+      <div id="tabControl" class="admin-tab">
+        <div class="grid-2" style="margin-bottom:20px;">
+          <div class="card" style="margin:0; background:#f8fafc;">
+            <h3 style="margin-top:0;">Estado Global del Sistema</h3>
+            <p id="lblEstadoGlobal" style="font-weight:700; font-size:1.1rem;"></p>
+            <div style="display:flex; gap:10px;">
+              <button class="btn-success" onclick="cambiarAccesoGlobal('ABIERTO')">Abrir para TODOS</button>
+              <button class="btn-danger" onclick="cambiarAccesoGlobal('CERRADO')">Cerrar para TODOS</button>
+            </div>
+          </div>
+          <div class="card" style="margin:0; background:#f8fafc;">
+            <h3 style="margin-top:0;">Reporte General de Reprobados</h3>
+            <p style="font-size:0.88rem; color:var(--muted);">Descarga el PDF organizado por curso, mostrando únicamente estudiantes con reprobaciones y sus áreas.</p>
+            <button class="btn-primary" style="width:100%;" onclick="descargarReporteConsolidadoPDF()">Descargar Reporte Consolidado (PDF)</button>
+          </div>
+        </div>
+
+        <h3>Control Individual de Docentes (Acceso Exclusivo)</h3>
+        <p style="font-size:0.88rem; color:var(--muted);">Si el sistema está CERRADO globalmente, active aquí a los docentes específicos que requieran acceso exclusivo.</p>
+        <table>
+          <thead>
+            <tr>
+              <th>Docente</th>
+              <th>CI</th>
+              <th>Avance Reportes</th>
+              <th>Acceso Exclusivo</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tablaControlDocentes"></tbody>
+        </table>
+      </div>
+
+      <!-- TAB 2: ESTUDIANTES POR PDF -->
+      <div id="tabEstudiantes" class="admin-tab hidden">
+        <h3>Importar Listas Oficiales del SIE (PDF)</h3>
+        <p style="font-size:0.9rem; color:var(--muted);">Seleccione uno o varios archivos PDF descargados del SIE. El sistema detectará automáticamente el curso y filtrará solo los estudiantes con matrícula <strong>EFECTIVO</strong>.</p>
+        <input type="file" id="inputPdfSie" accept=".pdf" multiple onchange="procesarArchivosPDF(this.files)">
+        
+        <h4>Cursos Cargados en la Base de Datos</h4>
+        <table>
+          <thead>
+            <tr>
+              <th>Curso</th>
+              <th>Estudiantes Efectivos</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tablaCursosCargados"></tbody>
+        </table>
+      </div>
+
+      <!-- TAB 3: DOCENTES Y AREAS (EXCEL + MANUAL) -->
+      <div id="tabDocentesAreas" class="admin-tab hidden">
+        <div class="card" style="background:#f8fafc;">
+          <h3 style="margin-top:0;">Importación Masiva desde Excel</h3>
+          <p style="font-size:0.88rem; color:var(--muted);">Suba su archivo Excel con las hojas <strong>DOCENTES</strong> (columnas DOCENTE, CI) y <strong>AREAS</strong>.</p>
+          <input type="file" id="inputExcelDocentes" accept=".xlsx,.xls" onchange="procesarArchivoExcel(this.files[0])">
+        </div>
+
+        <div class="grid-2">
+          <div>
+            <h4>Gestión de Docentes</h4>
+            <div style="display:flex; gap:6px; margin-bottom:10px;">
+              <input type="text" id="newDocNombre" placeholder="Apellidos y Nombres" style="margin:0;">
+              <input type="text" id="newDocCi" placeholder="CI" style="margin:0; width:120px;">
+              <button class="btn-primary btn-sm" onclick="agregarDocenteManual()">Agregar</button>
+            </div>
+            <table>
+              <thead><tr><th>Docente</th><th>CI</th><th></th></tr></thead>
+              <tbody id="tablaListaDocentes"></tbody>
+            </table>
+          </div>
+          <div>
+            <h4>Gestión de Áreas</h4>
+            <div style="display:flex; gap:6px; margin-bottom:10px;">
+              <input type="text" id="newAreaNombre" placeholder="Nombre del Área" style="margin:0;">
+              <button class="btn-primary btn-sm" onclick="agregarAreaManual()">Agregar</button>
+            </div>
+            <table>
+              <thead><tr><th>Área</th><th></th></tr></thead>
+              <tbody id="tablaListaAreas"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 4: ASIGNACIONES -->
+      <div id="tabAsignaciones" class="admin-tab hidden">
+        <h3>Asignar Cursos y Áreas a Docentes</h3>
+        <div class="grid-2" style="background:#f8fafc; padding:15px; border-radius:6px; margin-bottom:15px;">
+          <div>
+            <label>Docente:</label>
+            <select id="asigDocente"></select>
+          </div>
+          <div>
+            <label>Curso:</label>
+            <select id="asigCurso"></select>
+          </div>
+          <div>
+            <label>Área:</label>
+            <select id="asigArea"></select>
+          </div>
+          <div style="display:flex; align-items:end;">
+            <button class="btn-primary" style="width:100%; margin-bottom:14px;" onclick="crearAsignacion()">Asignar Carga</button>
+          </div>
+        </div>
+
+        <table>
+          <thead>
+            <tr>
+              <th>Docente</th>
+              <th>Curso</th>
+              <th>Área</th>
+              <th>Acción</th>
+            </tr>
+          </thead>
+          <tbody id="tablaAsignaciones"></tbody>
+        </table>
+      </div>
+
+      <!-- TAB 5: CONFIGURACIÓN -->
+      <div id="tabConfig" class="admin-tab hidden">
+        <h3>Parámetros del Sistema</h3>
+        <div style="max-width:400px;">
+          <label>Trimestre Actual:</label>
+          <input type="text" id="cfgTrimestre" placeholder="Ej. 3er Trimestre">
+          <label>Gestión:</label>
+          <input type="text" id="cfgGestion" placeholder="Ej. 2026">
+          <label>Nueva Contraseña Administrador (dejar en blanco para mantener):</label>
+          <input type="password" id="cfgPassword" placeholder="Nueva contraseña">
+          <button class="btn-primary" onclick="guardarConfiguracion()">Guardar Configuración</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<!-- MODAL POST-GUARDADO DOCENTE -->
+<div id="modalPostGuardado" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <h3 style="margin-top:0; color:var(--success);">✓ Reporte Guardado</h3>
+    <p>Los datos de este curso y área se registraron correctamente. ¿Qué desea hacer ahora?</p>
+    <div style="display:flex; flex-direction:column; gap:10px; margin-top:18px;">
+      <button class="btn-primary" onclick="cerrarModalElegirOtro()">Elegir otro curso / área</button>
+      <button class="btn-danger" onclick="confirmarSalidaDocente()">Salir del Sistema y Descargar Comprobante PDF</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL CONFIRMACIÓN DE SALIDA -->
+<div id="modalConfirmarSalida" class="modal-backdrop hidden">
+  <div class="modal-box">
+    <h3 style="margin-top:0; color:var(--danger);">⚠ Confirmar Salida del Sistema</h3>
+    <p><strong>Está a punto de cerrar su sesión en el sistema.</strong></p>
+    <p style="font-size:0.92rem; color:var(--muted);">¿Está seguro de que desea salir? Al confirmar, se descargará automáticamente un archivo PDF con todos los reportes que realizó en los distintos cursos.</p>
+    <div style="display:flex; gap:10px; margin-top:18px;">
+      <button class="btn-danger" style="flex:1;" onclick="ejecutarSalidaYDescargaPDF()">Sí, salir y descargar PDF</button>
+      <button class="btn-outline" onclick="document.getElementById('modalConfirmarSalida').classList.add('hidden')">Cancelar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  // =========================================================================
+  // CONFIGURACIÓN: PEGA AQUÍ LA URL DE TU WEB APP DE GOOGLE APPS SCRIPT
+  // =========================================================================
+  const API_URL = 'https://script.google.com/macros/s/AKfycbxTd1fOmEvEYNpasuiMNzOFEwfuy86G2q04tXthywZU2UDZ0FrTp1aP4EXiZi9NXnob7g/exec';
+
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+
+  let STATE = {
+    docente: null,
+    asignacionActiva: null,
+    estudiantesActivos: [],
+    adminPass: null,
+    adminData: null,
+    config: {}
+  };
+
+  function showLoader(show) {
+    document.getElementById('loader').classList.toggle('hidden', !show);
+  }
+
+  async function apiCall(payload) {
+    showLoader(true);
+    try {
+      const res = await fetch(API_URL, {
+        method: 'POST',
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      showLoader(false);
+      return data;
+    } catch (err) {
+      showLoader(false);
+      alert('Error de conexión con el servidor: ' + err);
+      return { success: false };
+    }
+  }
+
+  // Inicialización al cargar página
+  window.onload = async () => {
+    showLoader(true);
+    try {
+      const res = await fetch(API_URL + '?action=getPublicData');
+      const data = await res.json();
+      if (data.success) {
+        STATE.config = { trimestre: data.trimestre, gestion: data.gestion };
+        document.getElementById('headerSubtitle').innerText = `${data.trimestre} — Gestión ${data.gestion}`;
+        const sel = document.getElementById('selectDocente');
+        sel.innerHTML = '<option value="">-- Seleccione su nombre --</option>';
+        data.docentes.forEach(d => {
+          sel.innerHTML += `<option value="${d.id}">${d.nombre}</option>`;
+        });
+      }
+    } catch (e) {
+      alert('No se pudo conectar con Google Sheets. Verifique la API_URL.');
+    }
+    showLoader(false);
+  };
+
+  // ==================== NAVEGACIÓN LOGIN ====================
+  function mostrarLoginAdmin() {
+    document.getElementById('viewLoginDocente').classList.add('hidden');
+    document.getElementById('viewLoginAdmin').classList.remove('hidden');
+  }
+  function volverLoginDocente() {
+    document.getElementById('viewLoginAdmin').classList.add('hidden');
+    document.getElementById('viewLoginDocente').classList.remove('hidden');
+  }
+
+  // ==================== FLUJO DOCENTE ====================
+  async function iniciarSesionDocente() {
+    const idDocente = document.getElementById('selectDocente').value;
+    const ci = document.getElementById('inputCiDocente').value.trim();
+    if (!idDocente || !ci) return alert('Seleccione su nombre e ingrese su número de CI.');
+
+    const res = await apiCall({ action: 'loginDocente', idDocente, ci });
+    if (!res.success) return alert(res.message);
+
+    STATE.docente = res.docente;
+    STATE.config = res.config;
+    document.getElementById('viewLoginDocente').classList.add('hidden');
+    document.getElementById('btnToggleAdminLogin').classList.add('hidden');
+    document.getElementById('lblDocenteNombre').innerText = 'Docente: ' + STATE.docente.nombre;
+    cargarDashboardDocente();
+  }
+
+  async function cargarDashboardDocente() {
+    const res = await apiCall({ action: 'getDocenteDashboard', idDocente: STATE.docente.id });
+    if (!res.success) return;
+
+    document.getElementById('viewDocenteEstudiantes').classList.add('hidden');
+    document.getElementById('viewDocenteCursos').classList.remove('hidden');
+
+    const cont = document.getElementById('listaAsignacionesDocente');
+    cont.innerHTML = '';
+
+    if (res.asignaciones.length === 0) {
+      cont.innerHTML = '<div class="card">No tiene cursos ni áreas asignadas. Comuníquese con Administración.</div>';
+      return;
+    }
+
+    res.asignaciones.forEach(asig => {
+      const badge = asig.reportado
+        ? `<span class="badge badge-ok">✓ Reportado (${asig.cantidadReprobados} reprob.)</span>`
+        : `<span class="badge badge-pend">Pendiente</span>`;
+
+      cont.innerHTML += `
+        <div class="card" style="margin:0; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <strong style="font-size:1.05rem;">${asig.curso}</strong><br>
+            <span style="color:var(--muted);">${asig.area}</span><br>
+            <div style="margin-top:6px;">${badge}</div>
+          </div>
+          <button class="btn-primary" onclick="abrirCursoDocente('${asig.curso}', '${asig.area}')">Ingresar</button>
+        </div>
+      `;
+    });
+  }
+
+  async function abrirCursoDocente(curso, area) {
+    STATE.asignacionActiva = { curso, area };
+    const res = await apiCall({
+      action: 'getEstudiantesCurso',
+      idDocente: STATE.docente.id,
+      curso,
+      area
+    });
+    if (!res.success) return;
+
+    STATE.estudiantesActivos = res.estudiantes;
+    document.getElementById('viewDocenteCursos').classList.add('hidden');
+    document.getElementById('viewDocenteEstudiantes').classList.remove('hidden');
+    document.getElementById('lblCursoAreaActivo').innerText = `${curso} — ${area}`;
+
+    const cont = document.getElementById('contenedorEstudiantesCheck');
+    cont.innerHTML = '';
+
+    if (res.estudiantes.length === 0) {
+      cont.innerHTML = '<p style="padding:15px;">No hay estudiantes efectivos registrados en este curso.</p>';
+      return;
+    }
+
+    res.estudiantes.forEach((est, idx) => {
+      const checkedAttr = est.reprobado ? 'checked' : '';
+      const rowClass = est.reprobado ? 'student-row checked' : 'student-row';
+      cont.innerHTML += `
+        <div class="${rowClass}" id="row_est_${idx}">
+          <label for="chk_est_${idx}" style="margin:0; cursor:pointer; flex:1; font-weight:500;">
+            <strong>${idx + 1}.</strong> ${est.nombre}
+          </label>
+          <input type="checkbox" class="student-check" id="chk_est_${idx}" ${checkedAttr}
+            onchange="document.getElementById('row_est_${idx}').classList.toggle('checked', this.checked)">
+        </div>
+      `;
+    });
+  }
+
+  function volverACursosDocente() {
+    cargarDashboardDocente();
+  }
+
+  async function guardarReporteCurso() {
+    const reprobados = [];
+    STATE.estudiantesActivos.forEach((est, idx) => {
+      const chk = document.getElementById(`chk_est_${idx}`);
+      if (chk && chk.checked) {
+        reprobados.push({ rude: est.rude, nombre: est.nombre });
+      }
+    });
+
+    const res = await apiCall({
+      action: 'guardarReprobados',
+      idDocente: STATE.docente.id,
+      curso: STATE.asignacionActiva.curso,
+      area: STATE.asignacionActiva.area,
+      reprobados
+    });
+
+    if (res.success) {
+      document.getElementById('modalPostGuardado').classList.remove('hidden');
+    } else {
+      alert(res.message);
+    }
+  }
+
+  function cerrarModalElegirOtro() {
+    document.getElementById('modalPostGuardado').classList.add('hidden');
+    cargarDashboardDocente();
+  }
+
+  function confirmarSalidaDocente() {
+    document.getElementById('modalPostGuardado').classList.add('hidden');
+    document.getElementById('modalConfirmarSalida').classList.remove('hidden');
+  }
+
+  async function ejecutarSalidaYDescargaPDF() {
+    document.getElementById('modalConfirmarSalida').classList.add('hidden');
+    const res = await apiCall({ action: 'getComprobanteDocente', idDocente: STATE.docente.id });
+    if (res.success) {
+      generarPDFComprobanteDocente(res);
+    }
+    // Cerrar sesión y volver al inicio
+    STATE.docente = null;
+    document.getElementById('inputCiDocente').value = '';
+    document.getElementById('viewDocenteCursos').classList.add('hidden');
+    document.getElementById('viewDocenteEstudiantes').classList.add('hidden');
+    document.getElementById('viewLoginDocente').classList.remove('hidden');
+    document.getElementById('btnToggleAdminLogin').classList.remove('hidden');
+  }
+
+  function generarPDFComprobanteDocente(data) {
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ format: 'letter' });
+
+    doc.setFontSize(13);
+    doc.setFont(undefined, 'bold');
+    doc.text('CONSTANCIA DE REPORTE DE ESTUDIANTES REPROBADOS', 105, 18, { align: 'center' });
+
+    doc.setFontSize(10);
+    doc.setFont(undefined, 'normal');
+    doc.text(`Docente: ${STATE.docente.nombre}`, 15, 28);
+    doc.text(`Periodo: ${data.trimestre} — Gestión ${data.gestion}`, 15, 34);
+    doc.text(`Fecha de emisión: ${new Date().toLocaleString()}`, 15, 40);
+
+    let y = 48;
+
+    if (!data.reportes || data.reportes.length === 0) {
+      doc.text('No se registraron reportes en esta sesión.', 15, y);
+    } else {
+      data.reportes.forEach(rep => {
+        if (y > 240) { doc.addPage(); y = 20; }
+        doc.setFont(undefined, 'bold');
+        doc.text(`Curso: ${rep.curso}  |  Área: ${rep.area}  (${rep.fecha})`, 15, y);
+        y += 4;
+
+        const bodyRows = rep.estudiantes.length > 0
+          ? rep.estudiantes.map((e, i) => [i + 1, e.rude, e.nombre, 'REPROBADO'])
+          : [['-', '-', 'SIN ESTUDIANTES REPROBADOS EN ESTA ÁREA', '-']];
+
+        doc.autoTable({
+          startY: y,
+          head: [['N°', 'Código RUDE', 'Apellidos y Nombres', 'Observación']],
+          body: bodyRows,
+          theme: 'grid',
+          styles: { fontSize: 8.5, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.2 },
+          headStyles: { fillColor: [235, 235, 235], textColor: [0, 0, 0], fontStyle: 'bold' },
+          margin: { left: 15, right: 15 }
+        });
+        y = doc.lastAutoTable.finalY + 10;
+      });
+    }
+
+    doc.save(`Reporte_Reprobados_${STATE.docente.nombre.replace(/\s+/g, '_')}.pdf`);
+  }
+
+  // ==================== FLUJO ADMINISTRADOR ====================
+  async function iniciarSesionAdmin() {
+    const pass = document.getElementById('inputPassAdmin').value.trim();
+    if (!pass) return alert('Ingrese la contraseña.');
+    const res = await apiCall({ action: 'loginAdmin', password: pass });
+    if (!res.success) return alert(res.message);
+
+    STATE.adminPass = pass;
+    document.getElementById('viewLoginAdmin').classList.add('hidden');
+    document.getElementById('btnToggleAdminLogin').classList.add('hidden');
+    document.getElementById('viewAdminPanel').classList.remove('hidden');
+    cargarDatosAdmin();
+  }
+
+  function cerrarSesionAdmin() {
+    STATE.adminPass = null;
+    document.getElementById('inputPassAdmin').value = '';
+    document.getElementById('viewAdminPanel').classList.add('hidden');
+    document.getElementById('viewLoginDocente').classList.remove('hidden');
+    document.getElementById('btnToggleAdminLogin').classList.remove('hidden');
+  }
+
+  function cambiarTabAdmin(tabId, btn) {
+    document.querySelectorAll('.admin-tab').forEach(el => el.classList.add('hidden'));
+    document.querySelectorAll('.tab-btn').forEach(el => el.classList.remove('active'));
+    document.getElementById(tabId).classList.remove('hidden');
+    btn.classList.add('active');
+  }
+
+  async function cargarDatosAdmin() {
+    const res = await apiCall({ action: 'getAdminData', password: STATE.adminPass });
+    if (!res.success) return;
+    STATE.adminData = res;
+
+    // 1. Estado Global
+    const abierto = res.config['Acceso_Global'] === 'ABIERTO';
+    const lblGlobal = document.getElementById('lblEstadoGlobal');
+    lblGlobal.innerText = abierto ? '🟢 ABIERTO PARA TODOS LOS DOCENTES' : '🔴 CERRADO (Solo docentes con acceso exclusivo)';
+    lblGlobal.style.color = abierto ? 'var(--success)' : 'var(--danger)';
+
+    // Tabla Control Docentes
+    const tbodyCtrl = document.getElementById('tablaControlDocentes');
+    tbodyCtrl.innerHTML = '';
+    res.docentes.forEach(d => {
+      const totalAsig = res.asignaciones.filter(a => a.idDocente === d.id).length;
+      const totalRep = res.progresoDocentes[d.id] || 0;
+      const esExclusivo = d.accesoIndividual === 'ACTIVO';
+      const btnToggle = esExclusivo
+        ? `<button class="btn-danger btn-sm" onclick="cambiarAccesoDocente('${d.id}', 'BLOQUEADO')">Bloquear</button>`
+        : `<button class="btn-success btn-sm" onclick="cambiarAccesoDocente('${d.id}', 'ACTIVO')">Habilitar Exclusivo</button>`;
+
+      tbodyCtrl.innerHTML += `
+        <tr>
+          <td>${d.nombre}</td>
+          <td>${d.ci}</td>
+          <td><strong>${totalRep} / ${totalAsig}</strong> cursos</td>
+          <td>${esExclusivo ? '<span class="badge badge-ok">ACTIVO</span>' : '<span class="badge badge-err">BLOQUEADO</span>'}</td>
+          <td>${btnToggle}</td>
+        </tr>
+      `;
+    });
+
+    // 2. Cursos Cargados
+    const tbodyCursos = document.getElementById('tablaCursosCargados');
+    tbodyCursos.innerHTML = '';
+    Object.keys(res.cursos).sort().forEach(c => {
+      tbodyCursos.innerHTML += `
+        <tr>
+          <td><strong>${c}</strong></td>
+          <td>${res.cursos[c]} estudiantes efectivos</td>
+          <td><button class="btn-danger btn-sm" onclick="borrarCurso('${c}')">Eliminar</button></td>
+        </tr>
+      `;
+    });
+
+    // 3. Docentes y Áreas
+    const tbodyDocs = document.getElementById('tablaListaDocentes');
+    tbodyDocs.innerHTML = '';
+    res.docentes.forEach(d => {
+      tbodyDocs.innerHTML += `<tr><td>${d.nombre}</td><td>${d.ci}</td><td><button class="btn-danger btn-sm" onclick="borrarDocente('${d.id}')">X</button></td></tr>`;
+    });
+
+    const tbodyAreas = document.getElementById('tablaListaAreas');
+    tbodyAreas.innerHTML = '';
+    res.areas.forEach(a => {
+      tbodyAreas.innerHTML += `<tr><td>${a}</td><td><button class="btn-danger btn-sm" onclick="borrarArea('${a}')">X</button></td></tr>`;
+    });
+
+    // 4. Selects de Asignaciones
+    const selDoc = document.getElementById('asigDocente');
+    selDoc.innerHTML = res.docentes.map(d => `<option value="${d.id}">${d.nombre}</option>`).join('');
+    
+    const selCur = document.getElementById('asigCurso');
+    selCur.innerHTML = Object.keys(res.cursos).sort().map(c => `<option value="${c}">${c}</option>`).join('');
+
+    const selArea = document.getElementById('asigArea');
+    selArea.innerHTML = res.areas.map(a => `<option value="${a}">${a}</option>`).join('');
+
+    const docMap = {};
+    res.docentes.forEach(d => docMap[d.id] = d.nombre);
+    const tbodyAsig = document.getElementById('tablaAsignaciones');
+    tbodyAsig.innerHTML = '';
+    res.asignaciones.forEach(a => {
+      tbodyAsig.innerHTML += `
+        <tr>
+          <td>${docMap[a.idDocente] || a.idDocente}</td>
+          <td>${a.curso}</td>
+          <td>${a.area}</td>
+          <td><button class="btn-danger btn-sm" onclick="borrarAsignacion('${a.id}')">Quitar</button></td>
+        </tr>
+      `;
+    });
+
+    // 5. Configuración
+    document.getElementById('cfgTrimestre').value = res.config['Trimestre'] || '';
+    document.getElementById('cfgGestion').value = res.config['Gestion'] || '';
+  }
+
+  // PARSER PDF OFICIAL SIE (Extrae Curso y solo estudiantes EFECTIVO)
+  async function procesarArchivosPDF(files) {
+    if (!files || files.length === 0) return;
+    showLoader(true);
+
+    for (let file of files) {
+      const arrayBuffer = await file.arrayBuffer();
+      const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+      let fullText = '';
+
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const content = await page.getTextContent();
+        fullText += content.items.map(item => item.str).join(' ') + '\n';
+      }
+
+      // Detectar Grado y Paralelo
+      const gradoMatch = fullText.match(/Grado:\s*([A-Za-zÁÉÍÓÚáéíóú]+)/i);
+      const paraleloMatch = fullText.match(/Paralelo:\s*([A-Z])/i);
+      const grado = gradoMatch ? gradoMatch[1].toUpperCase() : 'CURSO';
+      const paralelo = paraleloMatch ? paraleloMatch[1].toUpperCase() : '';
+      const cursoNombre = `${grado} ${paralelo}`.trim();
+
+      // Extraer filas por patrón: RUDE (15 dígitos) ... Nombre ... Estado Matrícula
+      // En el PDF SIE, el RUDE tiene 15 dígitos seguidos del Carnet y luego el Nombre en mayúsculas antes de F o M
+      const regexEst = /(\d{14,16})\s+\d+\s+([A-ZÑÁÉÍÓÚ\s]+?)\s+(?:F|M)\s+\d{1,2}\s+de\s+[a-z]+\.\s+de\s+\d{4}.*?(EFECTIVO|RETIRADO\s+TRASLADO|RETIRADO\s+ABANDONO|NO\s+INCORPORADO)/g;
+      
+      const efectivos = [];
+      let match;
+      while ((match = regexEst.exec(fullText)) !== null) {
+        const rude = match[1].trim();
+        const nombre = match[2].replace(/\s+/g, ' ').trim();
+        const estado = match[3].replace(/\s+/g, ' ').trim();
+        if (estado === 'EFECTIVO') {
+          efectivos.push({ rude, nombre });
+        }
+      }
+
+      if (efectivos.length > 0) {
+        await apiCall({
+          action: 'importarEstudiantesPDF',
+          password: STATE.adminPass,
+          curso: cursoNombre,
+          estudiantes: efectivos
+        });
+      } else {
+        alert(`No se detectaron estudiantes efectivos en ${file.name}. Verifique el formato del PDF.`);
+      }
+    }
+
+    document.getElementById('inputPdfSie').value = '';
+    cargarDatosAdmin();
+  }
+
+  // PARSER EXCEL DOCENTES Y AREAS
+  function procesarArchivoExcel(file) {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (e) => {
+      const data = new Uint8Array(e.target.result);
+      const workbook = XLSX.read(data, { type: 'array' });
+
+      const docentes = [];
+      if (workbook.Sheets['DOCENTES']) {
+        const rows = XLSX.utils.sheet_to_json(workbook.Sheets['DOCENTES']);
+        rows.forEach(r => {
+          if (r['DOCENTE'] && r['CI']) {
+            docentes.push({ nombre: String(r['DOCENTE']), ci: String(r['CI']) });
+          }
+        });
+      }
+
+      const areas = [];
+      if (workbook.Sheets['AREAS']) {
+        // Leer como matriz para no perder la fila 1 si viene sin título de columna
+        const matrix = XLSX.utils.sheet_to_json(workbook.Sheets['AREAS'], { header: 1 });
+        matrix.forEach(row => {
+          if (row[0] && String(row[0]).trim().toUpperCase() !== 'AREA' && String(row[0]).trim().toUpperCase() !== 'AREAS') {
+            areas.push(String(row[0]).trim());
+          }
+        });
+      }
+
+      const res = await apiCall({
+        action: 'importarExcelDocentesAreas',
+        password: STATE.adminPass,
+        docentes,
+        areas
+      });
+      if (res.success) {
+        alert(res.message);
+        cargarDatosAdmin();
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  }
+
+  async function agregarDocenteManual() {
+    const nombre = document.getElementById('newDocNombre').value.trim();
+    const ci = document.getElementById('newDocCi').value.trim();
+    if (!nombre || !ci) return alert('Complete nombre y CI.');
+    await apiCall({ action: 'guardarDocente', password: STATE.adminPass, docente: { nombre, ci } });
+    document.getElementById('newDocNombre').value = '';
+    document.getElementById('newDocCi').value = '';
+    cargarDatosAdmin();
+  }
+
+  async function borrarDocente(idDocente) {
+    if (!confirm('¿Eliminar este docente y sus asignaciones?')) return;
+    await apiCall({ action: 'eliminarDocente', password: STATE.adminPass, idDocente });
+    cargarDatosAdmin();
+  }
+
+  async function agregarAreaManual() {
+    const nombreArea = document.getElementById('newAreaNombre').value.trim();
+    if (!nombreArea) return;
+    await apiCall({ action: 'guardarArea', password: STATE.adminPass, nombreArea });
+    document.getElementById('newAreaNombre').value = '';
+    cargarDatosAdmin();
+  }
+
+  async function borrarArea(nombreArea) {
+    if (!confirm('¿Eliminar esta área?')) return;
+    await apiCall({ action: 'eliminarArea', password: STATE.adminPass, nombreArea });
+    cargarDatosAdmin();
+  }
+
+  async function borrarCurso(curso) {
+    if (!confirm(`¿Eliminar todos los estudiantes del curso ${curso}?`)) return;
+    await apiCall({ action: 'eliminarCurso', password: STATE.adminPass, curso });
+    cargarDatosAdmin();
+  }
+
+  async function crearAsignacion() {
+    const idDocente = document.getElementById('asigDocente').value;
+    const curso = document.getElementById('asigCurso').value;
+    const area = document.getElementById('asigArea').value;
+    if (!idDocente || !curso || !area) return alert('Seleccione docente, curso y área.');
+    const res = await apiCall({ action: 'guardarAsignacion', password: STATE.adminPass, idDocente, curso, area });
+    if (!res.success) return alert(res.message);
+    cargarDatosAdmin();
+  }
+
+  async function borrarAsignacion(idAsignacion) {
+    await apiCall({ action: 'eliminarAsignacion', password: STATE.adminPass, idAsignacion });
+    cargarDatosAdmin();
+  }
+
+  async function cambiarAccesoGlobal(estado) {
+    await apiCall({ action: 'toggleAccesoGlobal', password: STATE.adminPass, estado });
+    cargarDatosAdmin();
+  }
+
+  async function cambiarAccesoDocente(idDocente, estado) {
+    await apiCall({ action: 'toggleAccesoDocente', password: STATE.adminPass, idDocente, estado });
+    cargarDatosAdmin();
+  }
+
+  async function guardarConfiguracion() {
+    const config = {
+      Trimestre: document.getElementById('cfgTrimestre').value.trim(),
+      Gestion: document.getElementById('cfgGestion').value.trim(),
+      Password_Admin: document.getElementById('cfgPassword').value.trim()
+    };
+    await apiCall({ action: 'actualizarConfig', password: STATE.adminPass, config });
+    if (config.Password_Admin) STATE.adminPass = config.Password_Admin;
+    document.getElementById('cfgPassword').value = '';
+    alert('Configuración actualizada.');
+    cargarDatosAdmin();
+  }
+
+  // REPORTE CONSOLIDADO ADMIN (Solo estudiantes con reprobaciones por curso)
+  async function descargarReporteConsolidadoPDF() {
+    const res = await apiCall({ action: 'getReporteConsolidado', password: STATE.adminPass });
+    if (!res.success) return;
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ format: 'letter' });
+
+    doc.setFontSize(13);
+    doc.setFont(undefined, 'bold');
+    doc.text('REPORTE CONSOLIDADO DE ESTUDIANTES CON REPROBACIONES', 105, 16, { align: 'center' });
+
+    doc.setFontSize(10);
+    doc.setFont(undefined, 'normal');
+    doc.text(`Periodo: ${res.trimestre} — Gestión ${res.gestion}  |  Generado: ${new Date().toLocaleString()}`, 105, 22, { align: 'center' });
+
+    let y = 30;
+
+    if (res.datos.length === 0) {
+      doc.text('No existen estudiantes reprobados registrados hasta el momento.', 15, y);
+    } else {
+      res.datos.forEach(bloqueCurso => {
+        if (y > 240) { doc.addPage(); y = 20; }
+        doc.setFontSize(11);
+        doc.setFont(undefined, 'bold');
+        doc.text(`CURSO: ${bloqueCurso.curso} (Total estudiantes con reprobación: ${bloqueCurso.estudiantes.length})`, 15, y);
+        y += 4;
+
+        const rows = bloqueCurso.estudiantes.map((est, idx) => {
+          const detalleAreas = est.areas.map(a => `• ${a.area} (${a.docente})`).join('\n');
+          return [idx + 1, est.nombre, est.areas.length, detalleAreas];
+        });
+
+        doc.autoTable({
+          startY: y,
+          head: [['N°', 'Estudiante', 'Cant.', 'Áreas Reprobadas (Docente)']],
+          body: rows,
+          theme: 'grid',
+          styles: { fontSize: 8.5, textColor: [0, 0, 0], lineColor: [0, 0, 0], lineWidth: 0.2, cellPadding: 2.5 },
+          headStyles: { fillColor: [235, 235, 235], textColor: [0, 0, 0], fontStyle: 'bold' },
+          columnStyles: {
+            0: { cellWidth: 10, halign: 'center' },
+            1: { cellWidth: 65 },
+            2: { cellWidth: 14, halign: 'center' },
+            3: { cellWidth: 'auto' }
+          },
+          margin: { left: 15, right: 15 }
+        });
+        y = doc.lastAutoTable.finalY + 10;
+      });
+    }
+
+    doc.save(`Consolidado_Reprobados_${res.trimestre.replace(/\s+/g, '_')}.pdf`);
+  }
+</script>
+</body>
+</html>
