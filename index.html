@@ -694,7 +694,7 @@
     document.getElementById('cfgGestion').value = res.config['Gestion'] || '';
   }
 
-  // PARSER PDF OFICIAL SIE
+  // PARSER PDF OFICIAL SIE CORREGIDO (Acepta RUDE terminado en letra como ...218A y de 10 a 20 caracteres)
   async function procesarArchivosPDF(files) {
     if (!files || files.length === 0) return;
     showLoader(true);
@@ -707,7 +707,7 @@
       for (let p = 1; p <= pdf.numPages; p++) {
         const page = await pdf.getPage(p);
         const content = await page.getTextContent();
-        fullText += content.items.map(item => item.str).join(' ') + '\n';
+        fullText += content.items.map(item => item.str).join(' ') + ' \n ';
       }
 
       const gradoMatch = fullText.match(/Grado:\s*([A-Za-zÁÉÍÓÚáéíóú]+)/i);
@@ -716,16 +716,26 @@
       const paralelo = paraleloMatch ? paraleloMatch[1].toUpperCase() : '';
       const cursoNombre = `${grado} ${paralelo}`.trim();
 
-      const regexEst = /(\d{14,16})\s+\d+\s+([A-ZÑÁÉÍÓÚ\s]+?)\s+(?:F|M)\s+\d{1,2}\s+de\s+[a-z]+\.\s+de\s+\d{4}.*?(EFECTIVO|RETIRADO\s+TRASLADO|RETIRADO\s+ABANDONO|NO\s+INCORPORADO)/g;
-      
+      // Divide el texto en cada Código RUDE (10 a 19 dígitos + letra opcional al final)
+      const bloques = fullText.split(/(?=\b\d{10,19}[A-Z]?\b)/);
       const efectivos = [];
-      let match;
-      while ((match = regexEst.exec(fullText)) !== null) {
-        const rude = match[1].trim();
-        const nombre = match[2].replace(/\s+/g, ' ').trim();
-        const estado = match[3].replace(/\s+/g, ' ').trim();
-        if (estado === 'EFECTIVO') {
-          efectivos.push({ rude, nombre });
+
+      for (let bloque of bloques) {
+        const rudeMatch = bloque.match(/^(\d{10,19}[A-Z]?)\b/);
+        if (!rudeMatch) continue;
+
+        const rude = rudeMatch[1].trim();
+        const estadoMatch = bloque.match(/\b(EFECTIVO|RETIRADO\s+TRASLADO|RETIRADO\s+ABANDONO|NO\s+INCORPORADO)\b/);
+        if (!estadoMatch || estadoMatch[1] !== 'EFECTIVO') continue;
+
+        const textoAntesDeEstado = bloque.substring(rude.length, bloque.indexOf(estadoMatch[0]));
+        const nombreMatch = textoAntesDeEstado.match(/^\s*(?:\d{5,12}(?:-[A-Z0-9]+)?\s+)?([A-ZÑÁÉÍÓÚÜ'.,\-\s]+?)\s+(?:F|M)\b/);
+
+        if (nombreMatch) {
+          const nombre = nombreMatch[1].replace(/\s+/g, ' ').trim();
+          if (nombre.length > 3) {
+            efectivos.push({ rude, nombre });
+          }
         }
       }
 
@@ -737,7 +747,7 @@
           estudiantes: efectivos
         });
       } else {
-        alert(`No se detectaron estudiantes efectivos en ${file.name}. Verifique el formato del PDF.`);
+        alert(`No se detectaron estudiantes efectivos en ${file.name}.`);
       }
     }
 
