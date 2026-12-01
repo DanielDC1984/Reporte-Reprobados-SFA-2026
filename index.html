@@ -39,6 +39,23 @@
     .btn-sm { padding: 6px 10px; font-size: 0.82rem; }
     .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; }
     @media (max-width: 650px) { .grid-2 { grid-template-columns: 1fr; } }
+
+    /* Contenedor con botón de ojito para contraseñas */
+    .pass-wrapper { position: relative; margin-bottom: 14px; }
+    .pass-wrapper input { margin-bottom: 0; padding-right: 44px; }
+    .btn-eye {
+      position: absolute;
+      right: 6px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: transparent;
+      border: none;
+      padding: 6px 8px;
+      font-size: 1.15rem;
+      color: var(--muted);
+      cursor: pointer;
+    }
+    .btn-eye:hover { color: var(--text); }
     
     .tabs { display: flex; gap: 6px; flex-wrap: wrap; border-bottom: 2px solid var(--border); padding-bottom: 10px; margin-bottom: 18px; }
     .tab-btn { background: #e2e8f0; color: var(--text); }
@@ -85,7 +102,10 @@
       <option value="">-- Cargando lista de docentes --</option>
     </select>
     <label>Número de Carnet de Identidad (CI):</label>
-    <input type="password" id="inputCiDocente" placeholder="Ingrese su número de CI">
+    <div class="pass-wrapper">
+      <input type="password" id="inputCiDocente" placeholder="Ingrese su número de CI">
+      <button type="button" class="btn-eye" onclick="togglePassword('inputCiDocente', this)" title="Mostrar / Ocultar">👁</button>
+    </div>
     <button class="btn-primary" style="width:100%;" onclick="iniciarSesionDocente()">Ingresar al Sistema</button>
   </div>
 
@@ -93,7 +113,10 @@
   <div id="viewLoginAdmin" class="card hidden" style="max-width: 420px; margin: 30px auto;">
     <h2 style="margin-top:0;">Acceso Administración</h2>
     <label>Contraseña de Administrador:</label>
-    <input type="password" id="inputPassAdmin" placeholder="••••••••">
+    <div class="pass-wrapper">
+      <input type="password" id="inputPassAdmin" placeholder="••••••••">
+      <button type="button" class="btn-eye" onclick="togglePassword('inputPassAdmin', this)" title="Mostrar / Ocultar">👁</button>
+    </div>
     <div style="display:flex; gap:10px;">
       <button class="btn-primary" style="flex:1;" onclick="iniciarSesionAdmin()">Entrar</button>
       <button class="btn-outline" onclick="volverLoginDocente()">Cancelar</button>
@@ -286,7 +309,10 @@
           <label>Gestión:</label>
           <input type="text" id="cfgGestion" placeholder="Ej. 2026">
           <label>Nueva Contraseña Administrador (dejar en blanco para mantener):</label>
-          <input type="password" id="cfgPassword" placeholder="Nueva contraseña">
+          <div class="pass-wrapper">
+            <input type="password" id="cfgPassword" placeholder="Nueva contraseña">
+            <button type="button" class="btn-eye" onclick="togglePassword('cfgPassword', this)" title="Mostrar / Ocultar">👁</button>
+          </div>
           <button class="btn-primary" onclick="guardarConfiguracion()">Guardar Configuración</button>
         </div>
       </div>
@@ -333,6 +359,18 @@
     adminData: null,
     config: {}
   };
+
+  // Mostrar / ocultar contraseña con el ojito
+  function togglePassword(inputId, btn) {
+    const input = document.getElementById(inputId);
+    if (input.type === 'password') {
+      input.type = 'text';
+      btn.innerText = '🙈';
+    } else {
+      input.type = 'password';
+      btn.innerText = '👁';
+    }
+  }
 
   function showLoader(show) {
     document.getElementById('loader').classList.toggle('hidden', !show);
@@ -537,7 +575,7 @@
     doc.setFont(undefined, 'normal');
     doc.text(`Docente: ${STATE.docente.nombre}`, 15, 28);
     doc.text(`Periodo: ${data.trimestre} — Gestión ${data.gestion}`, 15, 34);
-    doc.text(`Fecha de emisión: ${new Date().toLocaleString()}`, 15, 40);
+    doc.text(`Fecha de emisión: ${new Date().toLocaleString('es-BO')}`, 15, 40);
 
     let y = 48;
 
@@ -546,8 +584,9 @@
     } else {
       data.reportes.forEach(rep => {
         if (y > 240) { doc.addPage(); y = 20; }
-       const fechaLimpia = isNaN(Date.parse(rep.fecha)) 
-          ? rep.fecha 
+        
+        const fechaLimpia = isNaN(Date.parse(rep.fecha))
+          ? rep.fecha
           : new Date(rep.fecha).toLocaleString('es-BO', { dateStyle: 'short', timeStyle: 'short' });
 
         doc.setFont(undefined, 'bold');
@@ -720,7 +759,6 @@
       const paralelo = paraleloMatch ? paraleloMatch[1].toUpperCase() : '';
       const cursoNombre = `${grado} ${paralelo}`.trim();
 
-      // Divide el texto en cada Código RUDE (10 a 19 dígitos + letra opcional al final)
       const bloques = fullText.split(/(?=\b\d{10,19}[A-Z]?\b)/);
       const efectivos = [];
 
@@ -937,7 +975,7 @@
 
     doc.setFontSize(10);
     doc.setFont(undefined, 'normal');
-    doc.text(`Periodo: ${res.trimestre} — Gestión ${res.gestion}  |  Generado: ${new Date().toLocaleString()}`, 105, 22, { align: 'center' });
+    doc.text(`Periodo: ${res.trimestre} — Gestión ${res.gestion}  |  Generado: ${new Date().toLocaleString('es-BO')}`, 105, 22, { align: 'center' });
 
     let y = 30;
 
